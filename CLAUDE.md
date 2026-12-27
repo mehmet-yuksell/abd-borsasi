@@ -64,5 +64,7 @@ olunca ertesi açılışta, en geç 10. günde satış.
 - Canlıda panel, Streamlit'in dış sayfasındaki bir iç çerçevede çalışır; adres ve geçmiş ikisinde ayrı tutulur. Geri tuşu
   hisse değişimi başına iki basış isteyebilir, bağlantıyla açılan hissede adres seyrek olarak `?kod=` olmadan kalır.
   Yerelde görünmez: adresle ilgili değişikliği canlıda da dene.
+- Push'tan sonra canlıda sayfalar yenilenir ama içe aktarılan modüller (`ui/`, `skor.py`, `takvim.py` gibi) bellekte eski
+  kalabilir. Modül değiştiyse sonucu canlıda dene; görünmüyorsa paneldeki Manage app > ⋮ > Reboot app.
 - Aramayı Streamlit sıralar; tek harfli A, D, F, L kodları ilk sıralarda çıkmaz, şirket adıyla bulunur.
 - `data/sp500.csv` elle güncellenir; endekse giren ve çıkan şirketler kendiliğinden gelmez.

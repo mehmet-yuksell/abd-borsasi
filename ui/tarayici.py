@@ -2,6 +2,7 @@
 
 Liste kişiseldir; sunucuda hesap ya da veritabanı yoktur ve Streamlit Cloud'un diski kalıcı değildir. Bu yüzden
 liste tarayıcıda durur. Streamlit'in yerleşik st.components.v2 bileşenleri kullanılır, ek paket gerekmez.
+Push'tan sonra canlı süreç bu dosyanın eski hâlini bellekte tutabilir (CLAUDE.md, Bilinen konular).
 """
 
 import streamlit as st
