@@ -1,5 +1,8 @@
-"""S&P 500 listesi ve Yahoo Finance'ten günlük, bölünme/temettü düzeltmeli fiyatlar."""
+"""S&P 500 listesi ve Yahoo Finance'ten günlük, bölünme/temettü düzeltmeli fiyatlar, bilanço tarihleri."""
 
+import hashlib
+import os
+import tempfile
 import time
 from pathlib import Path
 
@@ -8,7 +11,10 @@ import pandas as pd
 LISTE = Path(__file__).parent / "data" / "sp500.csv"
 PIYASA = "SPY"
 PARCA = 100          # bir istekte indirilen hisse
+TEKRAR_PARCA = 20    # ilk turda gelmeyenler daha küçük parçalarla yeniden istenir
+BEKLEME = 5          # turlar arasında saniye (her turda artar)
 OHLC = ["Open", "High", "Low", "Close"]
+WINDOWS = os.name == "nt"
 
 
 class VeriHatasi(Exception):
@@ -18,6 +24,31 @@ class VeriHatasi(Exception):
 def liste() -> pd.DataFrame:
     """kod (indeks), ad, sektor."""
     return pd.read_csv(LISTE, keep_default_na=False).set_index("kod")
+
+
+def _sertifika_ayarla() -> None:
+    """Windows'ta proje yolunda ASCII dışı harf varsa ("abd-borsası") curl, certifi'nin sertifika dosyasını
+    açamaz ve her Yahoo isteği hata verir. Dosyanın kopyası ASCII bir yola konup curl'e o gösterilir."""
+    import certifi
+
+    asil = Path(certifi.where())
+    if not WINDOWS or str(asil).isascii() or os.environ.get("SSL_CERT_FILE") or os.environ.get("CURL_CA_BUNDLE"):
+        return
+    icerik = asil.read_bytes()
+    kopya = Path(tempfile.gettempdir()) / f"abd-borsasi-cacert-{hashlib.sha256(icerik).hexdigest()[:12]}.pem"
+    if not kopya.exists():
+        gecici = kopya.with_suffix(f".{os.getpid()}.tmp")
+        gecici.write_bytes(icerik)
+        os.replace(gecici, kopya)
+    os.environ["CURL_CA_BUNDLE"] = str(kopya)
+
+
+def _yfinance():
+    """yfinance'i sertifika yolu ayarlandıktan sonra yükler (curl yolu ilk yüklemede okur)."""
+    _sertifika_ayarla()
+    import yfinance
+
+    return yfinance
 
 
 def ayikla(ham: pd.DataFrame, kodlar: list[str]) -> dict[str, pd.DataFrame]:
@@ -35,23 +66,59 @@ def ayikla(ham: pd.DataFrame, kodlar: list[str]) -> dict[str, pd.DataFrame]:
     return out
 
 
-def indir(kodlar: list[str], donem: str = "2y") -> dict[str, pd.DataFrame]:
-    """Hisseler + SPY. SPY gelmezse skor hesaplanamaz: VeriHatasi."""
-    import yfinance as yf
+def _parca_indir(kodlar: list[str], donem: str) -> dict[str, pd.DataFrame]:
+    try:
+        ham = _yfinance().download(kodlar, period=donem, auto_adjust=True, group_by="ticker", progress=False)
+    except Exception:  # yfinance ağ, sınır ve ayrıştırma hataları için ortak bir sınıf sunmuyor
+        return {}
+    return {} if ham is None or ham.empty else ayikla(ham, kodlar)
 
-    hepsi = [PIYASA, *[k for k in kodlar if k != PIYASA]]
-    out = {}
-    for i in range(0, len(hepsi), PARCA):
-        parca = hepsi[i:i + PARCA]
-        for deneme in range(3):
-            try:
-                ham = yf.download(parca, period=donem, auto_adjust=True, group_by="ticker", progress=False)
-            except Exception:
-                ham = None
-            if ham is not None and not ham.empty:
-                out.update(ayikla(ham, parca))
+
+def _eksikler(hepsi: list[str], gelen: dict[str, pd.DataFrame]) -> list[str]:
+    """Hiç gelmeyen ya da son günü SPY'den eski olan kodlar."""
+    if PIYASA not in gelen:
+        return [k for k in hepsi if k not in gelen]
+    son = gelen[PIYASA].index[-1]
+    return [k for k in hepsi if k not in gelen or gelen[k].index[-1] < son]
+
+
+def indir(kodlar: list[str], donem: str = "2y", tur: int = 3) -> dict[str, pd.DataFrame]:
+    """Hisseler + SPY. SPY gelmezse skor hesaplanamaz: VeriHatasi.
+
+    Gelmeyen ya da son günü eksik kalan hisseler toplam `tur` kez istenir. Yahoo'ya hiç ulaşılamıyorsa
+    (SPY'yi içeren ilk parça boş) o turun kalan parçaları denenmez.
+    """
+    hepsi = [PIYASA, *[k for k in dict.fromkeys(kodlar) if k != PIYASA]]
+    out: dict[str, pd.DataFrame] = {}
+    for t in range(tur):
+        eksik = _eksikler(hepsi, out)
+        if not eksik:
+            break
+        if t:
+            time.sleep(BEKLEME * t)
+        boy = PARCA if len(eksik) > PARCA else TEKRAR_PARCA
+        for i in range(0, len(eksik), boy):
+            for kod, df in _parca_indir(eksik[i:i + boy], donem).items():
+                if kod not in out or df.index[-1] >= out[kod].index[-1]:
+                    out[kod] = df
+            if PIYASA not in out:
                 break
-            time.sleep(3 * (deneme + 1))
     if PIYASA not in out:
         raise VeriHatasi("Yahoo Finance'ten veri alınamadı. İnternet bağlantını kontrol edip birkaç dakika sonra yeniden dene.")
     return out
+
+
+def bilanco_tarihi(kod: str, gun: pd.Timestamp) -> dict | None:
+    """`gun` ya da sonrasındaki ilk bilanço: {"tarih": New York günü, "tahmini": bool}; alınamazsa None.
+
+    Yahoo tarihi kesinleşmemişse iki günlük bir aralık verir; erken olan alınır.
+    """
+    try:
+        ham = _yfinance().Ticker(kod).get_info()
+        anlar = [ham.get(a) for a in ("earningsTimestampStart", "earningsTimestamp", "earningsTimestampEnd")]
+        gunler = [pd.Timestamp(a, unit="s", tz="UTC").tz_convert("America/New_York").tz_localize(None).normalize()
+                  for a in anlar if a]
+    except Exception:  # ağ hatası ya da beklenmeyen biçim: tarih "bilinmiyor" sayılır, tarama durmaz
+        return None
+    ilk = min((g for g in gunler if g >= gun), default=None)
+    return None if ilk is None else {"tarih": ilk, "tahmini": bool(ham.get("isEarningsDateEstimate"))}

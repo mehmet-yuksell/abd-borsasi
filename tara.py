@@ -6,12 +6,16 @@ ABD kapanışından sonra çalıştır (Türkiye saatiyle gece ya da ertesi saba
 son mum tamamlanmadığı için sonuçlar "ön sinyal"dir.
 """
 
+import math
 import sys
 
 import pandas as pd
 
 import skor
+import takvim
 import veri
+
+CIKIS_GUNU = 10     # tabloda saklanan son gün sayısı: kapanış 5 günlük ortalamanın üstünde miydi
 
 
 def kesin_mi(son_gun: pd.Timestamp, simdi: pd.Timestamp | None = None) -> bool:
@@ -21,7 +25,10 @@ def kesin_mi(son_gun: pd.Timestamp, simdi: pd.Timestamp | None = None) -> bool:
 
 
 def tara(fiyatlar: dict[str, pd.DataFrame], bilgi: pd.DataFrame) -> dict:
-    """Döner: tarih, tablo (tüm hisseler, skora göre), adaylar (skor >= eşik), acik (işlemde olanlar), eksik (kodlar)."""
+    """Döner: tarih, tablo (tüm hisseler, skora göre), adaylar (skor >= eşik), acik (işlemde olanlar), eksik (kodlar).
+
+    tablo["cikis"]: son CIKIS_GUNU işlem günü için "1" (kapanış 5 günlük ortalamanın üstünde) ya da "0".
+    """
     spy = fiyatlar[veri.PIYASA]["Close"]
     tarih = spy.index[-1]
     satirlar, acik, eksik = [], [], []
@@ -33,14 +40,20 @@ def tara(fiyatlar: dict[str, pd.DataFrame], bilgi: pd.DataFrame) -> dict:
         s = skor.hesapla(df, spy)
         son = s.iloc[-1]
         g = skor.gecmis_oran(son["skor"]) if son["suzgec"] else None
+        cikis = s["cikis"].reindex(spy.index[-CIKIS_GUNU:], fill_value=False)
         satirlar.append({"kod": kod, "ad": bilgi.at[kod, "ad"], "sektor": bilgi.at[kod, "sektor"],
-                         "fiyat": son["Close"], "skor": round(son["skor"], 1), "suzgec": bool(son["suzgec"]),
+                         # Aşağı yuvarlanır: 59,97 olan ve aday olmayan hisse 60,0 görünmesin
+                         "fiyat": son["Close"], "skor": math.floor(son["skor"] * 10) / 10, "suzgec": bool(son["suzgec"]),
                          "alim": bool(son["alim"]), "gecmis_arti": g["sinav_arti"] if g is not None else None,
                          "gecmis_ort": g["sinav_ort"] if g is not None else None, "dusus5": son["dusus5"] * 100,
-                         "rsi2": son["rsi2"], "trend": son["trend"] * 100})
+                         "rsi2": son["rsi2"], "trend": son["trend"] * 100, "bosluk": son["bosluk"] * 100, "sok": son["sok"],
+                         "degisim": (df["Close"].iloc[-1] / df["Close"].iloc[-2] - 1) * 100, "sma5": son["sma5"],
+                         "cikis": "".join("1" if x else "0" for x in cikis),
+                         **{f"p_{b}": son[f"p_{b}"] for b in skor.BILESENLER}})
         a = skor.acik_islem(s, df["Open"])
         if a:
-            acik.append({"kod": kod, "ad": bilgi.at[kod, "ad"], **a, "fiyat": son["Close"]})
+            neden = ("ortalama" if son["cikis"] else "sure") if a["sat"] else None
+            acik.append({"kod": kod, "ad": bilgi.at[kod, "ad"], **a, "neden": neden, "fiyat": son["Close"]})
     if not satirlar:
         raise veri.VeriHatasi("Hiçbir hissenin son günü gelmedi.")
     tablo = pd.DataFrame(satirlar).sort_values(["alim", "skor"], ascending=False).set_index("kod")
@@ -50,15 +63,17 @@ def tara(fiyatlar: dict[str, pd.DataFrame], bilgi: pd.DataFrame) -> dict:
 
 def main() -> int:
     bilgi = veri.liste()
-    print(f"{len(bilgi)} hisse indiriliyor (1-2 dakika sürebilir)...")
+    print(f"{len(bilgi)} hisse indiriliyor (1-2 dakika sürebilir). Yahoo'nun ilk seferde vermediği hisseler yeniden "
+          "istenir; bu sırada \"possibly delisted\" satırları görünebilir.")
     try:
         r = tara(veri.indir(list(bilgi.index)), bilgi)
     except veri.VeriHatasi as h:
         print(h)
         return 1
     durum = "kapanış kesin" if kesin_mi(r["tarih"]) else "ÖN SİNYAL, seans sürüyor"
+    sonraki = f"{takvim.sonraki(r['tarih']):%d.%m.%Y}"
     print(f"\n{r['tarih']:%d.%m.%Y} ({durum}) · SPY 5 günde %{r['piyasa5'] * 100:+.1f}")
-    print(f"\nALIM ADAYLARI (skor >= {skor.ALIM_ESIGI}): alış yarın açılışta")
+    print(f"\nALIM ADAYLARI (skor >= {skor.ALIM_ESIGI}): alış {sonraki} açılışında")
     if r["adaylar"].empty:
         print("  Bugün aday yok. Normal: günlerin yaklaşık üçte ikisinde aday çıkmaz.")
     for kod, a in r["adaylar"].iterrows():
@@ -70,7 +85,7 @@ def main() -> int:
     print("\nAÇIK İŞLEMLER (kuralı izleseydin elinde olanlar)")
     for a in r["acik"]:
         print(f"  {a['kod']:6s} alış {a['alis']:9.2f} $  gün {a['gun']:2d}  %{a['getiri'] * 100:+.1f}  "
-              + ("SAT: yarın açılışta çık" if a["sat"] else "bekle"))
+              + (f"SAT: {sonraki} açılışında çık" if a["sat"] else "bekle"))
     if not r["acik"]:
         print("  yok")
     if r["eksik"]:
