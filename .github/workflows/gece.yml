@@ -1,0 +1,70 @@
+name: gece işi
+
+# Hafta içi ABD kapanışından sonra taramayı yapar, günü karneye ekler ve sonucu "veri" dalına yazar (gece.py).
+# İkinci çalışma ilkinin yedeğidir: gün zaten yazıldıysa hiçbir şey değişmez. main dalına yazmaz.
+on:
+  schedule:
+    - cron: "45 21 * * 1-5"     # 00:45 Türkiye
+    - cron: "30 23 * * 1-5"     # 02:30 Türkiye
+  workflow_dispatch:
+    inputs:
+      yenile:
+        description: "Gün yazılmış olsa da panel verisini yeniden üret (karnedeki kayıt değişmez)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write       # "veri" dalına yazmak için
+  actions: write        # son adım için
+
+concurrency:
+  group: gece-isi
+
+jobs:
+  tara:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Bağımlılıkları kur
+        run: pip install -r requirements.txt
+
+      - name: veri dalını hazırla
+        run: |
+          kod=0
+          git ls-remote --exit-code --heads origin veri > /dev/null || kod=$?
+          case $kod in
+            0) git fetch --depth=1 origin veri
+               git worktree add -B veri veri-dali FETCH_HEAD ;;
+            2) git worktree add --orphan -B veri veri-dali    # ilk çalışma: dal henüz yok
+               echo "Bu dalı gece işi yazar, elle değiştirme. karne*.csv dosyalarına yalnızca satır eklenir." > veri-dali/README.md ;;
+            *) echo "veri dalına ulaşılamadı"; exit 1 ;;
+          esac
+
+      - name: Tara ve kaydet
+        run: python gece.py veri-dali ${{ inputs.yenile && '--yenile' || '' }}
+
+      - name: Gönder
+        working-directory: veri-dali
+        run: |
+          git add -A
+          if git diff --cached --quiet; then echo "Yeni kayıt yok."; exit 0; fi
+          silinen=$(git diff --cached --numstat -- '*.csv' | awk '{ s += $2 } END { print s + 0 }')
+          if [ "$silinen" != "0" ]; then echo "Karnede silinen ya da değişen satır var; gönderilmedi."; exit 1; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Tarama: $(tail -n 1 karne.csv | cut -d, -f1)"
+          git push origin veri
+
+      # GitHub, 60 gün hareketsiz kalan herkese açık depoda zamanlanmış işleri kapatır; yeniden etkinleştirmek sayacı sıfırlar
+      - name: Zamanlanmış işi etkin tut
+        if: always()
+        continue-on-error: true
+        run: gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/workflows/gece.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}

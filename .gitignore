@@ -5,3 +5,8 @@ __pycache__/
 .onbellek/
 .streamlit/secrets.toml
 .vscode/
+veri-dali/
+.claude/
+*.log
+.DS_Store
+.idea/

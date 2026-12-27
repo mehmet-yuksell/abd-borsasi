@@ -1,0 +1,29 @@
+name: testler
+
+on:
+  push:
+    branches-ignore: [veri]     # yalnızca gece işinin yazdığı veri dosyaları
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      # 3.14: streamlit 1.65 pyarrow<26 istiyor, Python 3.15 paketi 26'dan başlıyor
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Bağımlılıkları kur
+        run: pip install -r requirements.txt
+
+      # Yalnızca birim testleri. gecmis_test.py burada çalışmaz: ~240 MB veri indirir.
+      - name: pytest
+        run: pytest -q
