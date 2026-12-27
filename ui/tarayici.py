@@ -1,4 +1,4 @@
-"""Tarayıcı köprüsü: hisse bağlantılarına tıklama ve takip listesinin localStorage'da saklanması.
+"""Tarayıcı köprüsü: hisse bağlantılarına tıklama, arama listesi ve takip listesinin localStorage'da saklanması.
 
 Liste kişiseldir; sunucuda hesap ya da veritabanı yoktur ve Streamlit Cloud'un diski kalıcı değildir. Bu yüzden
 liste tarayıcıda durur. Streamlit'in yerleşik st.components.v2 bileşenleri kullanılır, ek paket gerekmez.
@@ -21,8 +21,21 @@ export default function(component) {
         olay.preventDefault();      // tam sayfa yenileme yerine uygulama içi geçiş
         setTriggerValue("kod", bag.dataset.kod);
     };
+    // Kutuda bir hisse seçiliyken yazmaya başlayınca Streamlit 1.65 listeyi sonunda bırakıyor; en iyi eşleşme en üsttedir
+    const yazildi = (olay) => {
+        const kutu = olay.target;
+        if (!kutu.matches || !kutu.matches("input[role=combobox]")) return;
+        requestAnimationFrame(() => requestAnimationFrame(() => {       // süzülen liste çizildikten sonra
+            const liste = document.getElementById(kutu.getAttribute("aria-controls"));
+            if (liste) liste.scrollTop = 0;
+        }));
+    };
     document.addEventListener("click", tikla);
-    return () => document.removeEventListener("click", tikla);
+    document.addEventListener("input", yazildi);
+    return () => {
+        document.removeEventListener("click", tikla);
+        document.removeEventListener("input", yazildi);
+    };
 }
 """
 

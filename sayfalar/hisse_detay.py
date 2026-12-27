@@ -46,24 +46,22 @@ def _fiyatlar(kod: str) -> tuple[pd.DataFrame, pd.Series, pd.Timestamp]:
 
 def _sec(bilgi: pd.DataFrame) -> str | None:
     """Arama kutusu; seçim adresteki ?kod= ile eşlenir ve sayfalar arasında hatırlanır."""
-    istenen = st.query_params.get("kod", st.session_state.get("son_hisse") or "").strip().upper()
-    if istenen in bilgi.index:
-        st.session_state["detay_kod"] = istenen
-    elif istenen:
-        ciz(kutu("uyari", f"{istenen[:12]} S&P 500 listesinde yok", "Panel yalnızca S&P 500 hisselerini izler."))
-
-    def secildi() -> None:
-        kod = st.session_state["son_hisse"] = st.session_state["detay_kod"]
-        if kod:
-            st.query_params["kod"] = kod
-        else:
-            st.query_params.clear()
-
-    kod = st.selectbox("Hisse ara", bilgi.index, index=None, key="detay_kod", on_change=secildi,
+    onceki = st.session_state.get("son_hisse")
+    secildi = st.session_state.get("detay_kod", onceki) != onceki
+    if not secildi:     # kutuya dokunulmadıysa adres belirler: bağlantı, geri tuşu, paylaşılan adres
+        istenen = st.query_params.get("kod", onceki or "").strip().upper()
+        if istenen in bilgi.index:
+            st.session_state["detay_kod"] = istenen
+        elif istenen:
+            ciz(kutu("uyari", f"{istenen[:12]} S&P 500 listesinde yok", "Panel yalnızca S&P 500 hisselerini izler."))
+    kod = st.selectbox("Hisse ara", bilgi.index, index=None, key="detay_kod",
                        format_func=lambda k: f"{k} · {bilgi.at[k, 'ad']}", placeholder="Kod ya da şirket adı yaz")
     st.session_state["son_hisse"] = kod
+    # Adres on_change içinde değiştirilmez: menüden (st.navigation) önce giderse Streamlit Cloud eski adresi geri yazabiliyor
     if kod and st.query_params.get("kod") != kod:
         st.query_params["kod"] = kod
+    elif kod is None and secildi:
+        st.query_params.clear()
     return kod
 
 

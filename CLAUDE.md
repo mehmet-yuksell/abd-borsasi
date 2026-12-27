@@ -3,6 +3,7 @@
 Mehmet'in S&P 500 tarama projesi: hisse toparlanmadan önce, geri çekilmenin dibine yakın alım adayı bulur ve
 skorunu geçmiş sonucuyla birlikte gösterir. Arayüz, yorumlar ve konuşma dili Türkçe. BIST için kardeş proje:
 `..\analiz` (tasarım, takip listesi ve karne kodu oradan örnek alınabilir; o klasörde değişiklik yapma).
+Canlı panel: https://abd-borsas.streamlit.app/ (`main`'e gelen kodu kendiliğinden yayınlar).
 
 ## Yapı
 Gece işi (GitHub Actions) tarar ve sonucu `veri` dalına yazar; panel yalnızca okur. Hesap modülleri arayüzü bilmez.
@@ -14,7 +15,7 @@ Gece işi (GitHub Actions) tarar ve sonucu `veri` dalına yazar; panel yalnızca
 - `karne.py`: canlı karne, işlem sonucu, kıyas. `depo.py`: `son.json`'un iki ucu (yaz/oku), yedekli okuma.
 - `takip.py`: takip listesi modeli ve "bekle / çık" kararı.
 - `app.py`: başlık, menü, uyarı; içerik `sayfalar/`. `ui/`: HTML bileşenleri (`parca.py`), CSS, Türkçe biçimler
-  (`bicim.py`), tarayıcı köprüsü (`tarayici.py`: bağlantı tıklaması, localStorage), grafik.
+  (`bicim.py`), tarayıcı köprüsü (`tarayici.py`: bağlantı tıklaması, arama listesi, localStorage), grafik.
 - `gecmis_test.py`: `GECMIS` tablosunu üreten sınama. `tests/`: internete çıkmaz.
 
 ## Komutlar
@@ -60,4 +61,8 @@ olunca ertesi açılışta, en geç 10. günde satış.
   "10. gün doldu" diye ayrı gösterir, karne kuralın kendisini uygular.
 - Yahoo her hissenin son gününü ilk istekte vermeyebilir; `veri.indir` eksikleri yeniden ister. 24.12.2026 taramasında
   503 hisseden 500'ü kullanılabildi (gece işinin alt sınırı 480).
+- Canlıda panel, Streamlit'in dış sayfasındaki bir iç çerçevede çalışır; adres ve geçmiş ikisinde ayrı tutulur. Geri tuşu
+  hisse değişimi başına iki basış isteyebilir, bağlantıyla açılan hissede adres seyrek olarak `?kod=` olmadan kalır.
+  Yerelde görünmez: adresle ilgili değişikliği canlıda da dene.
+- Aramayı Streamlit sıralar; tek harfli A, D, F, L kodları ilk sıralarda çıkmaz, şirket adıyla bulunur.
 - `data/sp500.csv` elle güncellenir; endekse giren ve çıkan şirketler kendiliğinden gelmez.

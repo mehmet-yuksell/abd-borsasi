@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 import streamlit as st
 from conftest import SON, bar, getiriler, ny, piyasa
+from streamlit.runtime.state import QueryParamsProxy
 from streamlit.testing.v1 import AppTest
 
 import depo
@@ -229,6 +230,30 @@ def test_puanlar_skora_esit_suzgecler_kuralla_ayni(ac):
 def test_listede_olmayan_kod(ac):
     metin = ac(DETAY, kod="<b>XYZ").metin
     assert "S&P 500 listesinde yok" in metin and "Bir hisse seç" in metin
+
+
+def test_arama_kutusu_ile_adres_birbirini_izler(ac):
+    s = ac(DETAY, kod="HAS")
+    at, kutu = s.at, lambda: s.at.selectbox(key="detay_kod")
+    kutu().select("AAPL").run()                 # kullanıcı başka hisse aradı: adres seçime uyar
+    assert at.query_params["kod"] == "AAPL" and "AAPL Apple" in s.metin
+    at.query_params["kod"] = "MSFT"             # geri tuşu ya da bağlantı: seçim adrese uyar
+    at.run()
+    assert kutu().value == "MSFT" and "MSFT Microsoft" in s.metin
+    kutu().set_value(None).run()                # kutu temizlendi: öneriler gelir, eski hisse geri dönmez
+    assert "kod" not in at.query_params and "Bir hisse seç" in s.metin
+    at.run()
+    assert kutu().value is None
+
+
+def test_aramada_adres_menuden_sonra_degisir(ac, monkeypatch):
+    """Menüden önce gönderilen adresi Streamlit Cloud eskisiyle ezebiliyor: ekranda COST varken adres HAS kalıyordu."""
+    s, sira = ac(DETAY, kod="HAS"), []
+    menu, yaz = st.navigation, QueryParamsProxy.__setitem__
+    monkeypatch.setattr(st, "navigation", lambda *a, **k: sira.append("menü") or menu(*a, **k))
+    monkeypatch.setattr(QueryParamsProxy, "__setitem__", lambda p, ad, deger: sira.append("adres") or yaz(p, ad, deger))
+    s.at.selectbox(key="detay_kod").select("AAPL").run()
+    assert sira == ["menü", "adres"]
 
 
 # ---------------------------------------------------------------------------
