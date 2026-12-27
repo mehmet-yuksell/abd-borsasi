@@ -59,7 +59,7 @@ def ac(monkeypatch, tmp_path):
         monkeypatch.setattr(panel, "_depo", lambda: d)
         monkeypatch.setattr(takvim, "simdi", lambda: ny(an))
 
-        def indir(kodlar, donem="2y", tur=3):
+        def indir(kodlar, donem="2y", tur=3, bekleme=0):
             if not yahoo:
                 raise veri.VeriHatasi("ağ yok")
             return {k: FIYATLAR[k] for k in ("SPY", *kodlar) if k in FIYATLAR}
@@ -207,6 +207,15 @@ def test_detay_ve_yedegi_taramayla_ayni_skoru_gosterir(ac):
     yedek = ac(DETAY, kod="AAPL", yahoo=False)
     assert "Yahoo Finance'ten fiyat alınamadı" in yedek.metin and "gece taramasından: 24 Aralık Perşembe" in yedek.metin
     assert f"{skor} skor / 100" in yedek.metin and not yedek.at.get("plotly_chart")
+
+
+def test_yahoo_beklenirken_gece_ozeti_gorunur(ac, monkeypatch):
+    s = ac(DETAY, kod="MSFT")
+    monkeypatch.setattr(veri, "indir", lambda *a, **k: st.stop())      # sayfa tam fiyat beklerken durdurulur
+    s.at.query_params["kod"] = "AAPL"
+    s.at.run()
+    assert "AAPL Apple Inc." in s.metin and "24 Aralık Perşembe kapanışı" in s.metin and "Alım adayı" in s.metin
+    assert "Skorun altı bileşeni" not in s.metin and not s.at.get("plotly_chart")
 
 
 def test_puanlar_skora_esit_suzgecler_kuralla_ayni(ac):

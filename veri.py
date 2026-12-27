@@ -12,7 +12,7 @@ LISTE = Path(__file__).parent / "data" / "sp500.csv"
 PIYASA = "SPY"
 PARCA = 100          # bir istekte indirilen hisse
 TEKRAR_PARCA = 20    # ilk turda gelmeyenler daha küçük parçalarla yeniden istenir
-BEKLEME = 5          # turlar arasında saniye (her turda artar)
+BEKLEME = 5          # turlar arasında saniye
 OHLC = ["Open", "High", "Low", "Close"]
 WINDOWS = os.name == "nt"
 
@@ -82,11 +82,11 @@ def _eksikler(hepsi: list[str], gelen: dict[str, pd.DataFrame]) -> list[str]:
     return [k for k in hepsi if k not in gelen or gelen[k].index[-1] < son]
 
 
-def indir(kodlar: list[str], donem: str = "2y", tur: int = 3) -> dict[str, pd.DataFrame]:
+def indir(kodlar: list[str], donem: str = "2y", tur: int = 3, bekleme: float = BEKLEME) -> dict[str, pd.DataFrame]:
     """Hisseler + SPY. SPY gelmezse skor hesaplanamaz: VeriHatasi.
 
-    Gelmeyen ya da son günü eksik kalan hisseler toplam `tur` kez istenir. Yahoo'ya hiç ulaşılamıyorsa
-    (SPY'yi içeren ilk parça boş) o turun kalan parçaları denenmez.
+    Gelmeyen ya da son günü eksik kalan hisseler toplam `tur` kez istenir; aralarda `bekleme` saniye (her turda
+    artar) beklenir. Yahoo'ya hiç ulaşılamıyorsa (SPY'yi içeren ilk parça boş) o turun kalan parçaları denenmez.
     """
     hepsi = [PIYASA, *[k for k in dict.fromkeys(kodlar) if k != PIYASA]]
     out: dict[str, pd.DataFrame] = {}
@@ -95,7 +95,7 @@ def indir(kodlar: list[str], donem: str = "2y", tur: int = 3) -> dict[str, pd.Da
         if not eksik:
             break
         if t:
-            time.sleep(BEKLEME * t)
+            time.sleep(bekleme * t)
         boy = PARCA if len(eksik) > PARCA else TEKRAR_PARCA
         for i in range(0, len(eksik), boy):
             for kod, df in _parca_indir(eksik[i:i + boy], donem).items():

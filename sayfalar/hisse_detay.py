@@ -38,7 +38,7 @@ def _fiyatlar(kod: str) -> tuple[pd.DataFrame, pd.Series, pd.Timestamp]:
     An da saklanır: seans içinde alınan fiyat, kapanıştan sonra önbellekten gösterilirse yine ön sinyaldir.
     """
     an = takvim.simdi()
-    f = veri.indir([kod], "5y", tur=2)
+    f = veri.indir([kod], "5y", tur=2, bekleme=1)
     if kod not in f:
         raise veri.VeriHatasi(f"{kod} için Yahoo Finance'ten fiyat alınamadı.")
     return f[kod][veri.OHLC], f[veri.PIYASA]["Close"], an
@@ -199,18 +199,25 @@ def sayfa() -> None:
         _oneriler(v)
         return
     ad, sektor = bilgi.at[kod, "ad"], bilgi.at[kod, "sektor"]
+    gece = _geceden(v["tablo"].loc[kod]) if v is not None and kod in v["tablo"].index else None
+    ozet = st.empty()
+    if gece is not None:        # Yahoo yanıtlayana kadar gece taramasının özeti görünür
+        with ozet:
+            ciz(_ozet(kod, ad, sektor, gece, gece["degisim"], True, v["tarih"]))
     try:
-        with st.spinner(f"{kod} fiyatları alınıyor..."):
+        with st.spinner("Güncel fiyat ve grafik alınıyor..."):
             df, spy, an = _fiyatlar(kod)
     except veri.VeriHatasi:
-        _yedek(kod, ad, sektor, v)
+        ozet.empty()
+        _yedek(kod, ad, sektor, gece, v)
         return
     s = skor.hesapla(df, spy)
     s["skor"] = gosterilen(s["skor"])
     son, kesin = df.index[-1], kesin_mi(df.index[-1], an)
-    if son < takvim.son_kapanan(takvim.simdi()):
-        ciz(kutu("uyari", f"Fiyat eski: {gun(son)}", "Yahoo Finance bu hissenin daha yeni gününü vermedi."))
-    ciz(_ozet(kod, ad, sektor, s.iloc[-1], (df["Close"].iloc[-1] / df["Close"].iloc[-2] - 1) * 100, kesin, son))
+    with ozet.container():
+        if son < takvim.son_kapanan(takvim.simdi()):
+            ciz(kutu("uyari", f"Fiyat eski: {gun(son)}", "Yahoo Finance bu hissenin daha yeni gününü vermedi."))
+        ciz(_ozet(kod, ad, sektor, s.iloc[-1], (df["Close"].iloc[-1] / df["Close"].iloc[-2] - 1) * 100, kesin, son))
     dugme = st.container()
     _grafik(kod, df, s)
     ciz(f'<div class="ui-ikili">{_puanlar(s.iloc[-1])}{_suzgecler(s.iloc[-1], len(df) > skor.MIN_BAR)}</div>')
@@ -218,16 +225,15 @@ def sayfa() -> None:
         _takip_dugmesi(kod)
 
 
-def _yedek(kod: str, ad: str, sektor: str, v: dict | None) -> None:
-    """Yahoo'ya ulaşılamadığında gece taramasının puanları."""
-    var = v is not None and kod in v["tablo"].index
+def _yedek(kod: str, ad: str, sektor: str, gece: pd.Series | None, v: dict | None) -> None:
+    """Yahoo'ya ulaşılamadığında gece taramasının puanları (gece: _geceden satırı; tabloda yoksa None)."""
     ciz(kutu("hata", "Yahoo Finance'ten fiyat alınamadı", "Grafik şu an gösterilemiyor. " + (
-        f"Aşağıdaki puanlar gece taramasından: {gun(v['tarih'])} kapanışı." if var else "Bu hisse için gece taramasında da veri yok.")))
+        "Bu hisse için gece taramasında da veri yok." if gece is None else
+        f"Aşağıdaki puanlar gece taramasından: {gun(v['tarih'])} kapanışı.")))
     st.button("Yeniden dene", icon=":material/refresh:")
-    if var:
-        s = _geceden(v["tablo"].loc[kod])
-        ciz(_ozet(kod, ad, sektor, s, s["degisim"], True, v["tarih"]),
-            f'<div class="ui-ikili">{_puanlar(s)}{_suzgecler(s, True)}</div>')
+    if gece is not None:
+        ciz(_ozet(kod, ad, sektor, gece, gece["degisim"], True, v["tarih"]),
+            f'<div class="ui-ikili">{_puanlar(gece)}{_suzgecler(gece, True)}</div>')
 
 
 sayfa()
