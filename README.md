@@ -1,5 +1,7 @@
 # ABD Kısa Vade Alım Paneli
 
+**[▶ Canlı panel](https://abd-borsas.streamlit.app/)** (12 saat kullanılmadıysa uykuya geçer; uyanması biraz sürer)
+
 S&P 500'de uzun vadeli yönü yukarı olup birkaç günde sert geri çekilen hisseleri bulur, 0-100 skor verir ve aynı
 skorun geçmişte ne yaptığını zarar oranıyla birlikte gösterir.
 
