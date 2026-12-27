@@ -67,6 +67,15 @@ def test_yeniden_baslayan_panel_diskteki_kopyayi_kullanir(metin, tmp_path):
     assert o.hata and o.veri["tarih"] == SON
 
 
+def test_gelistirme_verisi_yedeklenmez(monkeypatch):
+    monkeypatch.setenv("ABD_VERI", "deneme.json")
+    d = depo.Depo.ortamdan()
+    assert d.kaynak == "deneme.json" and d.yedek is None
+    monkeypatch.delenv("ABD_VERI")
+    d = depo.Depo.ortamdan()
+    assert d.kaynak == depo.URL and d.yedek == depo.YEDEK
+
+
 def test_hic_veri_yoksa_uydurulmaz(tmp_path):
     with pytest.raises(veri.VeriHatasi):
         _depo(Kaynak(ConnectionError()), tmp_path).oku()

@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import GUNLER, SON
+from conftest import GUNLER, SON, bar, piyasa
 
 import gecmis_test
 import karne
@@ -148,3 +148,28 @@ def test_fiyati_kaybolan_aday_gizlenmez_eski_kural_karismaz():
     l, _, o = _hesapla(kayit, fiyatlar)
     assert o["n"] == 1 and o["sonucsuz"] == 1       # KAYIP ayrıca sayılır; başka sürümün işlemi özete girmez
     assert {s["kod"]: s["durum"] for s in l} == {"AAA": "kapandi", "KAYIP": "veri_yok", "BBB": "kapandi"}
+
+
+def test_grafikteki_islemler_karneyle_ayni_kuraldan_gelir():
+    """Her işlem karne.durum ile aynı; işlemler çakışmaz; işlem dışında kalan hiçbir sinyal atlanmaz."""
+    spy, nedenler = piyasa()["Close"], set()
+    for tohum in range(40):
+        g = np.random.default_rng(tohum).normal(0.002, 0.014, 320)
+        g[[-40, -39, -38, -9, -8, -7]] = -0.03
+        if tohum % 2:
+            g[-37:-24] = -0.004         # ortalamanın üstüne çıkamaz: 10. gün kapanışında satış
+        df = bar(g)
+        s = skor.hesapla(df, spy)
+        islemler, bos = karne.ardisik_islemler(s, df["Open"]), df.index[0]
+        for x in islemler:
+            beklenen = karne.durum(df, x["sinyal"])
+            assert {k: x[k] for k in beklenen} == beklenen and x["sinyal"] >= bos
+            assert not s.loc[bos:x["sinyal"], "alim"].iloc[:-1].any()       # boştayken sinyal atlanmadı
+            if x["durum"] == "kapandi":
+                bos = x["satis_tarihi"] if x["neden"] == "sure" else df.index[df.index.get_loc(x["satis_tarihi"]) - 1]
+                nedenler.add(x["neden"])
+            else:
+                assert x is islemler[-1]
+        if not islemler or islemler[-1]["durum"] == "kapandi":
+            assert not s.loc[bos:, "alim"].any()
+    assert nedenler == {"ortalama", "sure"}      # sınama iki çıkış türünü de gördü

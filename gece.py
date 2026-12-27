@@ -31,14 +31,17 @@ class KayitYok(Exception):
     """Kayıt yapılmama nedeni (Türkçe, günlüğe yazılır)."""
 
 
-def denetle(r: dict, an: pd.Timestamp) -> None:
-    """Taramanın kaydedilebilir olduğunu doğrular; değilse KayitYok."""
-    tarih, beklenen, sonraki = r["tarih"], takvim.son_kapanan(an), takvim.sonraki(r["tarih"])
-    if not kesin_mi(tarih, an):
+def denetle(r: dict, basladi: pd.Timestamp, bitti: pd.Timestamp) -> None:
+    """Taramanın kaydedilebilir olduğunu doğrular; değilse KayitYok. basladi, bitti: fiyatların indirildiği aralık.
+
+    Kapanışın kesinliği indirmenin BAŞINA göre ölçülür: 16:13'te istenen fiyat, iş 16:16'da bitse de kesin değildir.
+    """
+    tarih, beklenen, sonraki = r["tarih"], takvim.son_kapanan(basladi), takvim.sonraki(r["tarih"])
+    if not kesin_mi(tarih, basladi):
         raise KayitYok(f"{tarih:%Y-%m-%d} kapanışı henüz kesin değil (ön sinyal).")
     if tarih != beklenen:
         raise KayitYok(f"Yahoo'daki son gün {tarih:%Y-%m-%d}, beklenen {beklenen:%Y-%m-%d}.")
-    if an >= takvim.acilis(sonraki):
+    if bitti >= takvim.acilis(sonraki):
         raise KayitYok(f"{sonraki:%Y-%m-%d} seansı başladı; {tarih:%Y-%m-%d} için geçmişe dönük kayıt yapılmaz.")
     if len(r["tablo"]) < MIN_HISSE:
         raise KayitYok(f"Yalnızca {len(r['tablo'])} hissenin son günü tam (en az {MIN_HISSE} gerekli).")
@@ -52,16 +55,18 @@ def bilancolar(kodlar: list[str], tarih: pd.Timestamp) -> dict[str, dict | None]
 
 def calistir(klasor: Path, yenile: bool = False, saat=takvim.simdi) -> str:
     """Döner: günlüğe yazılacak özet. Kayıt yapılamazsa KayitYok ya da VeriHatasi; o durumda dosya yazılmaz."""
+    basladi = saat()
     kayit = karne.oku(klasor / karne.KAYIT)
-    beklenen = takvim.son_kapanan(saat())
+    beklenen = takvim.son_kapanan(basladi)
     if karne.yazildi(kayit, beklenen) and not yenile:
         return f"{beklenen:%Y-%m-%d} zaten yazılmış; hiçbir şey değişmedi."
 
     bilgi = veri.liste()
     kodlar = list(bilgi.index)
     fiyatlar = veri.indir(kodlar)
+    bitti = saat()
     r = tara(fiyatlar, bilgi)
-    denetle(r, saat())
+    denetle(r, basladi, bitti)
 
     gun = karne.yeni_gun(kayit, karne.gun_kaydi(r))
     kayit = gun if kayit.empty else pd.concat([kayit, gun], ignore_index=True) if len(gun) else kayit
@@ -73,7 +78,7 @@ def calistir(klasor: Path, yenile: bool = False, saat=takvim.simdi) -> str:
     bilanco = bilancolar(list(r["adaylar"].index), r["tarih"])
     aday = kayit["kod"].ne(karne.ADAY_YOK).groupby(kayit["tarih"]).sum()
     panel = depo.paketle(r, bilanco, {"gunler": [(g, int(n)) for g, n in aday.items()],
-                                      "islemler": liste[:depo.KARNE_SATIR], "ozet": karne.ozet(liste, tum_kiyas)}, saat())
+                                      "islemler": liste[:depo.KARNE_SATIR], "ozet": karne.ozet(liste, tum_kiyas)}, bitti)
     depo.coz(panel)     # panelin okuyamayacağı bir dosya yayınlanmasın
 
     # Hesapların hepsi bittikten sonra yazılır: yarıda kalan iş eksik kayıt bırakmaz

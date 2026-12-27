@@ -72,6 +72,12 @@ def onceki(gun: pd.Timestamp) -> pd.Timestamp:
     return g[g.searchsorted(pd.Timestamp(gun), side="left") - 1]
 
 
+def ileri(gun: pd.Timestamp, n: int) -> pd.Timestamp:
+    """`gun`den sonraki n. işlem günü."""
+    g = _gunler()
+    return g[g.searchsorted(pd.Timestamp(gun), side="right") + n - 1]
+
+
 def fark(ilk: pd.Timestamp, son: pd.Timestamp) -> int:
     """`ilk`ten sonra, `son` dahil kaç işlem günü var (aynı gün: 0)."""
     g = _gunler()

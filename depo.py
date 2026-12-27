@@ -2,7 +2,7 @@
 
 Panel dosyayı GitHub'daki "veri" dalından okur. Okuyamazsa bellekteki, o da yoksa diskteki son başarılı
 kopyayı döndürür; kopya olduğu `Okuma.hata` ile bildirilir. ABD_VERI ortam değişkeni başka bir adres ya da
-yerel dosya gösterir (geliştirme ve test için).
+yerel dosya gösterir (geliştirme için); o veri diske yedeklenmez, sonradan gerçek sonuç sanılmasın.
 """
 
 import json
@@ -112,14 +112,18 @@ class Okuma:
 
 
 class Depo:
-    """Süreç genelinde tek örnek (app.py st.cache_resource ile tutar); aynı anda tek indirme yapılır."""
+    """Süreç genelinde tek örnek (ui/panel.py st.cache_resource ile tutar); aynı anda tek indirme yapılır."""
 
-    def __init__(self, kaynak: str | None = None, yedek: Path = YEDEK, getir=getir, saat=time.monotonic):
-        self.kaynak = kaynak or os.environ.get("ABD_VERI") or URL
-        self.yedek, self._getir, self._saat = yedek, getir, saat
+    def __init__(self, kaynak: str, yedek: Path | None, getir=getir, saat=time.monotonic):
+        self.kaynak, self.yedek, self._getir, self._saat = kaynak, yedek, getir, saat
         self._kilit = threading.Lock()
         self._son: dict | None = None
         self._hata, self._sonraki = False, float("-inf")
+
+    @classmethod
+    def ortamdan(cls) -> "Depo":
+        ozel = os.environ.get("ABD_VERI")
+        return cls(ozel, None) if ozel else cls(URL, YEDEK)
 
     def oku(self) -> Okuma:
         """Son veri; hiç okunamadıysa VeriHatasi."""
@@ -147,6 +151,8 @@ class Depo:
         self._sonraki = self._saat() + (HATA_BEKLE if self._hata else YENILE)
 
     def _yedekle(self, metin: str) -> None:
+        if self.yedek is None:
+            return
         try:
             self.yedek.parent.mkdir(exist_ok=True)
             gecici = self.yedek.with_suffix(".parca")
@@ -156,6 +162,8 @@ class Depo:
             pass    # yedek yazılamazsa panel yine çalışır
 
     def _yedekten(self) -> dict | None:
+        if self.yedek is None:
+            return None
         try:
             return coz(self.yedek.read_text(encoding="utf-8"))
         except (OSError, ValueError):

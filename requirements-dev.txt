@@ -1,0 +1,4 @@
+# Yalnızca tarayıcıda görsel denetim için; panel ve testler bunsuz çalışır.
+# Kurulum: pip install -r requirements-dev.txt && playwright install chromium
+-r requirements.txt
+playwright==1.63.0

@@ -82,6 +82,20 @@ def test_uygun_olmayan_anda_kayit_yapilmaz(dunya, tmp_path, an, neden):
     assert _icerik(tmp_path) == {}
 
 
+def test_kapanis_kesinlesmeden_baslayan_indirme_kaydedilmez(dunya, tmp_path):
+    saatler = iter([ny("2026-12-24 16:13"), ny("2026-12-24 16:16")])       # indirme sürerken 16:15 geçildi
+    with pytest.raises(gece.KayitYok, match="henüz kesin değil"):
+        gece.calistir(tmp_path, saat=lambda: next(saatler))
+    assert _icerik(tmp_path) == {}
+
+
+def test_indirme_surerken_seans_acilirsa_kayit_yapilmaz(dunya, tmp_path):
+    saatler = iter([ny("2026-12-28 09:28"), ny("2026-12-28 09:31")])
+    with pytest.raises(gece.KayitYok, match="seansı başladı"):
+        gece.calistir(tmp_path, saat=lambda: next(saatler))
+    assert _icerik(tmp_path) == {}
+
+
 def test_eksik_veride_kayit_yapilmaz(dunya, tmp_path):
     dunya["fiyatlar"]["H0"] = dunya["fiyatlar"]["H0"].iloc[:-1]     # son günü gelmedi: 12 yerine 11 hisse
     with pytest.raises(gece.KayitYok, match="Yalnızca 11 hisse"):

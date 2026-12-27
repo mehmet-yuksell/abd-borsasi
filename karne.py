@@ -118,6 +118,30 @@ def _kapandi(alis: float, satis: float, i: int, satis_i: int, neden: str) -> dic
             "net": satis / alis - 1 - skor.MALIYET}
 
 
+def ardisik_islemler(s: pd.DataFrame, acilis: pd.Series) -> list[dict]:
+    """Bir hissede kuralın geçmiş işlemleri, aynı anda en çok bir tane (grafikteki alış/çıkış işaretleri).
+
+    s: skor.hesapla çıktısı. Her öğe islem() sonucudur, ayrıca sinyal, skor ve varsa alis_tarihi, satis_tarihi.
+    skor.acik_islem gibi, yeni sinyal çıkış koşulunun oluştuğu günden başlayarak aranır.
+    """
+    o, c, sma5, alim = acilis.to_numpy(float), s["Close"].to_numpy(float), s["sma5"].to_numpy(), s["alim"].to_numpy(bool)
+    out, i = [], 0
+    while i < len(s):
+        if not alim[i]:
+            i += 1
+            continue
+        x = {**islem(o, c, sma5, i), "sinyal": s.index[i], "skor": float(s["skor"].iloc[i])}
+        if x["durum"] != "alis_bekliyor":
+            x["alis_tarihi"] = s.index[i + 1]
+        out.append(x)
+        if x["durum"] != "kapandi":
+            break
+        j = x.pop("satis_i")
+        x["satis_tarihi"] = s.index[j]
+        i = j - 1 if x["neden"] == "ortalama" else j
+    return out
+
+
 def durum(df: pd.DataFrame | None, tarih: pd.Timestamp) -> dict:
     """Bir kaydın son durumu; hissenin o güne ait fiyatı yoksa {"durum": "veri_yok"}."""
     if df is None or tarih not in df.index:
